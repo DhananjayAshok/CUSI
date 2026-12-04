@@ -7,6 +7,7 @@ storage/world_model/<env>/<name>/{data, embedder, wm}:
     python run_world_model.py --env <env> wm --name <name>
     python run_world_model.py --env <env> all --name <name> --runs ... --encoder_model ...   # the three in order
     python run_world_model.py --env <env> test --name <name> --eval_runs <eval run>,... --tag <tag>   # on real steps
+    python run_world_model.py --env <env> calibrate --name <name>   # scout thresholds for wm_frames_scout
     python run_world_model.py --env <env> seeds_data --study <s> --group gemma=<tree>,... --group random=<tree>,...
     python run_world_model.py --env <env> seeds_wm --study <s> --embedder <name> --eval_runs ... --tag <tag>
     python run_world_model.py --env <env> seeds_compare --study <s> --tag <tag>   # one WM per tree seed, compared
@@ -33,7 +34,7 @@ def main(ctx, env_name, random_seed):
     ctx.obj = {"parameters": loaded_parameters, "env_name": env_name}
 
 
-def _data(*, obj: dict, name: str, runs: str, train_frac: float, workers: int) -> dict:
+def _data(*, obj: dict, name: str, runs: str, train_frac: float, workers: int, max_train: int = None) -> dict:
     from cusi.world_model.dataset import build_dataset
     p, env = obj["parameters"], obj["env_name"]
     run_dirs = [search_run(parameters=p, env=env, run=r.strip()) for r in runs.split(",") if r.strip()]
@@ -41,7 +42,8 @@ def _data(*, obj: dict, name: str, runs: str, train_frac: float, workers: int) -
     if missing:
         raise click.UsageError(f"no such trees: {missing}")
     return build_dataset(env_name=env, run_dirs=run_dirs, out_dir=model_dirs(parameters=p, env=env, name=name)["data"],
-                         train_frac=train_frac, seed=p["random_seed"], workers=workers, parameters=p)
+                         train_frac=train_frac, seed=p["random_seed"], workers=workers, max_train=max_train,
+                         parameters=p)
 
 
 def _embedder(*, obj: dict, name: str, encoder_model: str, max_steps: int, max_minutes: float, batch_size: int,
@@ -73,6 +75,8 @@ def _wm(*, obj: dict, name: str, max_epochs: int, patience: int, batch_size: int
 def data_options(f):
     f = click.option("--runs", required=True, help="Comma-separated search tree names (storage/search/<env>/).")(f)
     f = click.option("--train_frac", default=0.85, show_default=True, help="Fraction of expansions in train.")(f)
+    f = click.option("--max_train", default=None, type=int,
+                     help="Cut train to this many transitions (whole expansions, seeded order; for size-matched trees).")(f)
     return f
 
 
@@ -112,9 +116,9 @@ def common(f):
 @common
 @data_options
 @click.pass_obj
-def data(obj, name, workers, runs, train_frac):
+def data(obj, name, workers, runs, train_frac, max_train):
     """Train / val transitions from the trees (split by expansion, val deduplicated against train)."""
-    _data(obj=obj, name=name, runs=runs, train_frac=train_frac, workers=workers)
+    _data(obj=obj, name=name, runs=runs, train_frac=train_frac, workers=workers, max_train=max_train)
 
 
 @main.command()
@@ -145,13 +149,13 @@ def wm(obj, name, workers, max_epochs, wm_patience, wm_batch_size, wm_lr, hidden
 @embedder_options
 @wm_options
 @click.pass_obj
-def all_stages(obj, name, workers, runs, train_frac, encoder_model, embedder_max_steps, embedder_max_minutes,
+def all_stages(obj, name, workers, runs, train_frac, max_train, encoder_model, embedder_max_steps, embedder_max_minutes,
                embedder_batch_size, embedder_lr, decoder_lr, eval_every, embedder_patience, max_val_frames, max_epochs,
                wm_patience, wm_batch_size, wm_lr, hidden_dim, residual):
     """data, embedder and wm in order (a stage whose output exists is not redone)."""
     dirs = model_dirs(parameters=obj["parameters"], env=obj["env_name"], name=name)
     if not os.path.exists(os.path.join(dirs["data"], "dataset.json")):
-        _data(obj=obj, name=name, runs=runs, train_frac=train_frac, workers=workers)
+        _data(obj=obj, name=name, runs=runs, train_frac=train_frac, workers=workers, max_train=max_train)
     if not os.path.exists(os.path.join(dirs["embedder"], "train_summary.json")):
         _embedder(obj=obj, name=name, encoder_model=encoder_model, max_steps=embedder_max_steps,
                   max_minutes=embedder_max_minutes, batch_size=embedder_batch_size, lr=embedder_lr,
@@ -184,6 +188,19 @@ def test(obj, name, workers, eval_runs, tag, max_k, batch_size):
     evaluate_on_episodes(wm_dir=dirs["wm"], run_dirs=run_dirs, out_path=os.path.join(dirs["root"], "test", f"{tag}.json"),
                          max_k=max_k, batch_size=batch_size, workers=workers, parameters=p)
 
+
+
+@main.command()
+@common
+@click.option("--max_rows", default=20_000, show_default=True, help="Val transitions used (seeded sample).")
+@click.option("--batch_size", default=128, show_default=True)
+@click.pass_obj
+def calibrate(obj, name, workers, max_rows, batch_size):
+    """Scout thresholds (no change / new area / A interaction) on the model's own tree val (wm_calibration.json)."""
+    from cusi.world_model.calibrate import calibrate as run_calibrate
+    p, env = obj["parameters"], obj["env_name"]
+    run_calibrate(wm_dir=model_dirs(parameters=p, env=env, name=name)["wm"], max_rows=max_rows, batch_size=batch_size,
+                  workers=workers, seed=p["random_seed"], parameters=p)
 
 
 def _group_option(f):

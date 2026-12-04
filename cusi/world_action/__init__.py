@@ -1,7 +1,9 @@
 """World Action Models: state in, actions out (base.py). load_world_action_model picks the class from the spec:
 "oracle" (the emulator lookahead, no directory), "oracle_preview" (any env: the executor's proposals previewed with
-env.peek and vetted), "oracle_preview_image" (the same, the check shown the preview as images only),
-"wm_preview_image:<name or directory>" (oracle_preview_image with a tree world model's predicted screen in place of the
+env.peek and vetted), "oracle_preview_image" (the same, the check shown the preview as images only), "oracle_frames" (GameBoy,
+image only: oracle_preview_image plus pixel no-change rejection naming the buttons that change the screen),
+"wm_frames_scout:<name or directory>" (oracle_frames_scout with a tree world model's predictions in place of the
+emulator, cusi.world_action.wm_frames), "wm_preview_image:<name or directory>" (oracle_preview_image with a tree world model's predicted screen in place of the
 peek; <name> under storage/world_model/<env>/) or a world model directory / name (siglip_lookahead)."""
 import os
 from cusi.world_action.base import Plan, WorldActionModel, game_series, read_meta
@@ -10,11 +12,21 @@ MODELS = {"siglip_lookahead": "cusi.world_action.siglip_lookahead:SiglipLookahea
           "oracle_lookahead": "cusi.world_action.oracle_lookahead:OracleLookaheadModel",
           "oracle_preview": "cusi.world_action.oracle_preview:OraclePreviewModel",
           "oracle_preview_image": "cusi.world_action.oracle_preview:OraclePreviewImageModel",
-          "wm_preview_image": "cusi.world_action.wm_preview:WMPreviewImageModel"}
+          "oracle_frames": "cusi.world_action.oracle_frames:OracleFramesModel",
+          "oracle_frames_nocheck": "cusi.world_action.oracle_frames:OracleFramesNoCheckModel",
+          "oracle_frames_scout": "cusi.world_action.oracle_frames:OracleFramesScoutModel",
+          "oracle_frames_scout2": "cusi.world_action.oracle_frames:OracleFramesScout2Model",
+          "wm_preview_image": "cusi.world_action.wm_preview:WMPreviewImageModel",
+          "wm_frames_scout": "cusi.world_action.wm_frames:WMFramesScoutModel"}
 ORACLE = "oracle"
 ORACLE_PREVIEW = "oracle_preview"
 ORACLE_PREVIEW_IMAGE = "oracle_preview_image"
+ORACLE_FRAMES = "oracle_frames"
+ORACLE_FRAMES_NOCHECK = "oracle_frames_nocheck"
+ORACLE_FRAMES_SCOUT = "oracle_frames_scout"
+ORACLE_FRAMES_SCOUT2 = "oracle_frames_scout2"
 WM_PREVIEW_IMAGE = "wm_preview_image"
+WM_FRAMES_SCOUT = "wm_frames_scout"
 
 
 def resolve_directory(*, spec: str, parameters: dict) -> str:
@@ -51,8 +63,12 @@ def load_world_action_model(*, spec: str, device: str, parameters: dict):
     import importlib
     if spec == ORACLE:
         model, directory = "oracle_lookahead", None
-    elif spec in (ORACLE_PREVIEW, ORACLE_PREVIEW_IMAGE):
+    elif spec in (ORACLE_PREVIEW, ORACLE_PREVIEW_IMAGE, ORACLE_FRAMES, ORACLE_FRAMES_NOCHECK,
+                  ORACLE_FRAMES_SCOUT, ORACLE_FRAMES_SCOUT2):
         model, directory = spec, None
+    elif spec.startswith(WM_FRAMES_SCOUT + ":"):
+        model = WM_FRAMES_SCOUT
+        directory = resolve_tree_world_model(spec=spec.split(":", 1)[1], parameters=parameters)
     elif spec.startswith(WM_PREVIEW_IMAGE + ":"):
         model = WM_PREVIEW_IMAGE
         directory = resolve_tree_world_model(spec=spec.split(":", 1)[1], parameters=parameters)
