@@ -570,7 +570,7 @@ class WebVoyagerPlayEnv(TextActionEnv):
         try:
             for rect in rects:
                 self._driver.execute_script("arguments[0].remove()", rect)
-        except self._wv.StaleElementReferenceException:
+        except self._wv.WebDriverException:  # stale rect or script timeout: a label left on the page only dirties the raw frame
             pass
         frame = np.asarray(Image.open(io.BytesIO(png)).convert("RGB"), dtype=np.uint8)
         try:
@@ -589,7 +589,9 @@ class WebVoyagerPlayEnv(TextActionEnv):
         if self._scope is not None and web_eles:
             try:
                 hrefs = self._driver.execute_script(_ELEMENT_HREFS_JS, web_eles)
-                self._ele_off_site = [bool(h) and not in_scope(url=h, scope=self._scope) for h in hrefs]
+                # An SVG <a>'s href comes back as a dict (SVGAnimatedString), not a str: treat it as no link.
+                self._ele_off_site = [isinstance(h, str) and bool(h) and not in_scope(url=h, scope=self._scope)
+                                      for h in hrefs]
             except self._wv.WebDriverException:
                 pass
         try:

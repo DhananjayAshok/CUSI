@@ -148,9 +148,14 @@ class NoTypingExpander(ExecutorExpander):
     name = "vlm_no_typing"
 
 
-#: The typing explorer's task: the fields it may still type into (their index and label).
-TYPING_TASK = ("Type into one of these text fields to find out what it leads to, with text this {where} would act on: "
-               "{fields}. {actions}")
+#: The typing explorer's task: the fields it may still type into (their index and label) and what this walk has typed.
+#: (2026-11-25: the first form, "... with text this {where} would act on: [7] "<label>"", had Gemma type the labels
+#: and then finish at once as already done; see plans/decisions.md.)
+TYPING_TASK = ("Make up a text of your own that this {where} would have something for (for example a search query, a "
+               "name, a place, a number) and type it into one of these text fields to find out what it leads to: "
+               "{fields}. A field's label only says what the field is for: never type the label itself. {typed}"
+               "{actions}")
+TYPED_SO_FAR = "Already typed on this walk, so type something different: {texts}. "
 TYPING_ACTIONS = {"web": "Use only Type (it presses Enter after typing) and Scroll.",
                   "android": "Use only input_text, keyboard_enter (to submit what you typed), scroll, and "
                              '{"action_type": "hide_keyboard"} (to close the keyboard).'}
@@ -160,8 +165,9 @@ _WEB_TYPE_RE = re.compile(r"Type\s*\[\s*(\d+)\s*\]\s*[;,]?\s*\[?(.*)", re.IGNORE
 
 
 def field_list(*, fields: list) -> str:
-    """Fields as the executor is told them: [index] "label"."""
-    return "; ".join(f'[{f["index"]}] "{f["label"]}"' if f["label"] else f'[{f["index"]}]' for f in fields) or "(none)"
+    """Fields as the executor is told them: [index] (labelled "label")."""
+    return "; ".join(f'[{f["index"]}] (labelled "{f["label"]}")' if f["label"] else f'[{f["index"]}]'
+                     for f in fields) or "(none)"
 
 
 def field_key(*, field: dict) -> str:
@@ -223,7 +229,7 @@ class TypingExpander(ExecutorExpander):
         return bool(self.open_fields(fields=node.typable, search=search, env_key=node.env_key))
 
     def start(self, *, env, iteration: int, tree, node, expansion_id: Optional[int] = None, search) -> None:
-        self._done, self._env_key = False, node.env_key
+        self._done, self._env_key, self._typed = False, node.env_key, []
         super().start(env=env, iteration=iteration, tree=tree, node=node, expansion_id=expansion_id, search=search)
 
     def _objective(self, *, features: Optional[list]) -> str:
@@ -233,7 +239,10 @@ class TypingExpander(ExecutorExpander):
             self._done = True
         where = getattr(self.env, "site_name", None) or getattr(self.env, "scoped_app", None) or "screen"
         self.objectives.append({"fields": [f["index"] for f in fields], "step": self._t, "done": None})
-        return TYPING_TASK.format(where=where, fields=field_list(fields=fields), actions=TYPING_ACTIONS[self.env_name])
+        texts = list(dict.fromkeys(t for t in self._typed if t))
+        typed = TYPED_SO_FAR.format(texts="; ".join(f'"{t}"' for t in texts)) if texts else ""
+        return TYPING_TASK.format(where=where, fields=field_list(fields=fields), typed=typed,
+                                  actions=TYPING_ACTIONS[self.env_name])
 
     def _next_objective(self, *, obs: dict, info: dict, how: str) -> None:
         self.objectives[-1].update(done=how, done_step=self._t)
@@ -282,4 +291,5 @@ class TypingExpander(ExecutorExpander):
                         self._done = True
                     return NO_ACTION, {**meta, "decision": "capped field", "capped_field": key}
                 meta = {**meta, "typed_field": key, "typed_text": text}
+                self._typed.append((text or "").strip())
         return action, meta

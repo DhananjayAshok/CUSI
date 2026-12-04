@@ -16,6 +16,17 @@ from cusi.search.tree import Step, Tree, boxes_as_dicts, compact_info
 RESTORE_MODES = ("state", "replay")
 
 
+class ExpansionCapped(Exception):
+    """An expansion ran past TreeSearch.max_expansion_seconds (checked after each step). Nothing of it is committed:
+    the tree in memory holds its partial expansion, so the caller rebuilds the search from the store's last commit."""
+
+    def __init__(self, *, iteration: int, node_id: int, expansion_id: int, steps: int, seconds: float) -> None:
+        self.iteration, self.node_id, self.expansion_id = iteration, node_id, expansion_id
+        self.steps, self.seconds = steps, seconds
+        super().__init__(f"expansion {expansion_id} (iteration {iteration}, node {node_id}) capped after {steps} "
+                         f"steps, {seconds:.0f}s")
+
+
 def report_segments(*, tree, describer, env_description: str, exp) -> None:
     """Report every node the expansion made: its parent's screen, then each step from there up to the node,
     described window by window (TransitionDescriber). Steps after the last node are not reported."""
@@ -78,6 +89,7 @@ class TreeSearch:
         self._at: dict = {}
         self._cache: OrderedDict = OrderedDict()    # node id -> (env, state id), least recently used first
         self.max_expansions: Optional[int] = None    # caps the expansions one iteration may add (several plans)
+        self.max_expansion_seconds: Optional[float] = None   # an expansion past this raises ExpansionCapped
         self.roots_compute: dict = {}     # scene -> compute of making its root (cusi.utils.compute)
 
     # ------------------------------------------------------------ nodes
@@ -440,6 +452,9 @@ class TreeSearch:
                     parent_id, seg_start = child.id, t + 1
                 prev, obs, info = nxt, obs2, info2
             step.extra["compute"] = step_compute.snapshot()
+            if self.max_expansion_seconds is not None and time.time() - t0 > self.max_expansion_seconds:
+                raise ExpansionCapped(iteration=self.iteration, node_id=node.id, expansion_id=exp.id, steps=t + 1,
+                                      seconds=time.time() - t0)
             if episode_over or stop:
                 break
         exp.expander_info = self.expander.info()
