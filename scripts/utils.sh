@@ -248,6 +248,7 @@ declare -A STOP_VLLM_DEFAULTS=(
 SEARCH_ESSENTIALS=("env" "run" "max_expansions" "image_embedder" "text_embedder" "novelty_scorer")
 declare -A SEARCH_DEFAULTS=(
     ["model"]="none"
+    ["model_backend"]="vllm"
     ["expander"]="random"
     ["vllm_port"]="none"
     ["vllm_extra"]="none"

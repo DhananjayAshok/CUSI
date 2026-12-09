@@ -7,11 +7,12 @@
 # curiosity expander's policy; it then takes the first visible GPU. With a VLM expander (vlm_*), vLLM serves
 # --model on the other visible GPUs (on the only one if just one is visible), or on all of them when the search needs
 # none. GameBoy runs on the node; Web and Android in the CUSI container (Android starts one emulator, which needs
-# /dev/kvm).
+# /dev/kvm). With --model_backend other than vllm (an API model, e.g. gemini, its key read from the environment such
+# as GEMINI_API_KEY) no vLLM server is started, and the job needs no GPU.
 #
 #   bash scripts/slurm/search.sh --env <env> --run <run> --max_expansions <max_expansions> \
 #       --image_embedder <image_embedder> --text_embedder <text_embedder> --novelty_scorer <novelty_scorer> \
-#       [--expander <value>] [--model <value>] [--vllm_port <value>] \
+#       [--expander <value>] [--model <value>] [--model_backend <value>] [--vllm_port <value>] \
 #       [--extra <value>] [--overwrite <value>] [--ignore_config_violation <value>]
 #   bash scripts/slurm/search.sh ... [--vllm_extra "<more vllm serve flags>"]   # e.g. "--dtype half" on pre-Ampere GPUs
 #
@@ -42,7 +43,12 @@ echo "Node: $(hostname)  GPUs: ${CUDA_VISIBLE_DEVICES:-none}  env=$ENV_NAME run=
 FLAGS=(--env "$ENV_NAME" --run_name "${ARGS["run"]}" --max_expansions "${ARGS["max_expansions"]}"
        --image_embedder "${ARGS["image_embedder"]}" --text_embedder "${ARGS["text_embedder"]}"
        --novelty_scorer "${ARGS["novelty_scorer"]}" --expander "${ARGS["expander"]}")
-[[ "$MODEL" != "none" ]] && FLAGS+=(--model_name "$MODEL" --model_backend vllm --vllm_base_url "http://127.0.0.1:$PORT/v1/")
+BACKEND="${ARGS["model_backend"]}"
+if [[ "$MODEL" != "none" && "$BACKEND" == "vllm" ]]; then
+    FLAGS+=(--model_name "$MODEL" --model_backend vllm --vllm_base_url "http://127.0.0.1:$PORT/v1/")
+elif [[ "$MODEL" != "none" ]]; then
+    FLAGS+=(--model_name "$MODEL" --model_backend "$BACKEND")
+fi
 [[ "${ARGS["overwrite"]}" == "true" ]] && FLAGS+=(--overwrite)
 [[ "${ARGS["ignore_config_violation"]}" == "true" ]] && FLAGS+=(--ignore_config_violation)
 EXTRA=()
@@ -58,7 +64,7 @@ if [[ -n "${CUDA_VISIBLE_DEVICES:-}" && "$SEARCH_NEEDS_GPU" == "true" ]]; then
     SEARCH_GPU=$(echo "$CUDA_VISIBLE_DEVICES" | cut -d, -f1)
 fi
 echo "Search process GPU: ${SEARCH_GPU:-none}"
-if [[ "$MODEL" != "none" ]]; then
+if [[ "$MODEL" != "none" && "$BACKEND" == "vllm" ]]; then
     if [[ -n "$SEARCH_GPU" ]]; then
         VLLM_GPUS=$(echo "$CUDA_VISIBLE_DEVICES" | cut -d, -f2- -s)
         VLLM_GPUS="${VLLM_GPUS:-$CUDA_VISIBLE_DEVICES}"

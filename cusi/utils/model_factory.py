@@ -7,10 +7,11 @@ from cusi.utils.lm_inference import (
     OpenAIModel,
     AnthropicModel,
     OpenRouterModel,
+    GeminiModel,
     vLLMModel,
 )
 
-MODEL_BACKENDS = ("vllm", "openai", "anthropic", "openrouter", "huggingface")
+MODEL_BACKENDS = ("vllm", "openai", "anthropic", "openrouter", "gemini", "huggingface")
 
 
 def build_model(
@@ -49,6 +50,8 @@ def build_model(
         return AnthropicModel(model=model_name, parameters=parameters)
     if model_backend == "openrouter":
         return OpenRouterModel(model=model_name, parameters=parameters)
+    if model_backend == "gemini":
+        return GeminiModel(model=model_name, parameters=parameters)
     from cusi.utils.huggingface_inference import HuggingFaceModel
 
     return HuggingFaceModel(model=model_name, parameters=parameters)

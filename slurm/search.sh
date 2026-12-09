@@ -5,7 +5,7 @@
 #       --image_embedder <image_embedder> --text_embedder <text_embedder> --novelty_scorer <novelty_scorer>
 # Arguments after the script name are passed through to scripts/slurm/search.sh.
 # One GPU covers SigLIP or the curiosity policy. With a VLM expander (vlm_*), vLLM gets every GPU the search process doesn't
-# need (Gemma-4-31B needs 2: --gres=gpu:rtxa6000:2).
+# need (Gemma-4-31B needs 2: --gres=gpu:rtxa6000:2). An API model (--model_backend gemini, ...) needs none: --gres=none.
 #SBATCH --job-name=cusi-search
 #SBATCH --partition=medium-lg
 #SBATCH --gres=gpu:rtxa6000:1

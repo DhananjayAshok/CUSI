@@ -45,6 +45,7 @@ _RATE_LIMITS: dict[str, int] = {
     "google/gemini-3.1-pro-preview": 60,
     "google/gemini-3.5-flash-lite": 600,
     "google/gemini-3.6-flash": 600,
+    "gemini-3.8-flash": 600,
     "qwen/qwen3-vl-235b-a22b-instruct": 60,
 }
 
@@ -756,3 +757,34 @@ class OpenRouterModel(OpenAIAPIModel):
             max_queries_per_minute=max_queries_per_minute,
             parameters=parameters,
         )
+
+
+class GeminiModel(OpenAIAPIModel):
+    """Google's Gemini API (AI Studio) through its OpenAI-compatible endpoint; the key is read from GEMINI_API_KEY.
+
+    The endpoint leaves reasoning ("thinking") tokens out of completion_tokens but bills them as output, so the
+    recorded output count is total_tokens - prompt_tokens (the billed output: response plus reasoning)."""
+
+    SUPPORTS_NATIVE_N: bool = False
+
+    def __init__(
+        self,
+        model: str,
+        max_queries_per_minute: Optional[int] = None,
+        parameters: dict[str, Any] = None,
+    ) -> None:
+        super().__init__(
+            model=model,
+            base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+            api_key=os.environ["GEMINI_API_KEY"],
+            max_queries_per_minute=max_queries_per_minute,
+            parameters=parameters,
+        )
+
+    def get_output_texts(self, response: Any) -> tuple[list[str], list[tuple[Optional[int], Optional[int]]]]:
+        texts, usages = super().get_output_texts(response)
+        usage = getattr(response, "usage", None)
+        prompt, total = getattr(usage, "prompt_tokens", None), getattr(usage, "total_tokens", None)
+        if usages and prompt is not None and total is not None:
+            usages[0] = (prompt, total - prompt)
+        return texts, usages

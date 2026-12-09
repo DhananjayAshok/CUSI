@@ -4067,3 +4067,82 @@ Gemma 0.729 / 35.7, Qwen32B 0.713 / 36.7, random 0.753 / 26.6, matched 0.732 / 3
 Reading: no tree WM moves task success off base (seed spread 15-20 > group gaps). Random's better prediction comes
 from data size (matched random ~ Gemma). None of the WMs beats copying the current screen on pixel MAE, so the
 scout gets roughly no usable lookahead; the oracle's +5.5 tasks is the headroom a better WM would need to close.
+
+## 2026-12-05 Gemini API backend + gemini-3.8-flash smoke tree (Red)
+Added `--model_backend gemini` (GeminiModel: AI Studio OpenAI-compatible endpoint, GEMINI_API_KEY; output tokens
+recorded as total - prompt because the endpoint leaves reasoning tokens out of completion_tokens but bills them).
+Smoke tree: run_search.py Red, vlm_no_typing, 20 steps, CPU node, default reasoning. 2 expansions (7, 11 children),
+no failed calls; then cancelled and the tree deleted (user). Per expansion vs Gemma vLLM: ~80 calls (same),
+5.3 s/call (vs ~2 s), ~2.1k input tok/call (vs ~750; images cost more tokens), ~340 output tok/call incl. reasoning
+(vs ~60), 7-8 min/expansion (vs ~2.3), ~$0.23/expansion at intro $0.75/$3.75. A Red tree (~1.6k expansions) ~8 days
+sequential and ~$370: about 3.7x my pre-test estimate. Levers: cap reasoning_effort, parallel expansions, expansion caps.
+
+## 2026-12-05 Flash VLM trees (user): 3 seeds x Red, LA, Web, Android, CPU only
+scripts/slurm/search.sh gained --model_backend (default vllm, unchanged behaviour); non-vllm skips the vLLM server.
+Runs: gameboy sat_vlm_no_typing_gemini38flash_s{0,1,2}, sat_zelda_la_vlm_no_typing_gemini38flash_s{0,1,2}; web and
+android sat_vlm_no_typing_gemini38flash_s{0,1,2}. Same config as the Gemma VLM trees (vlm_no_typing, 20 steps,
+threshold 0.1 GameBoy / 0.5 Web+Android, saturation_patience 50, no budget), --gres=none, jobs 367868-367879,
+resubmitted on TIMEOUT by the watcher (launched with GEMINI_API_KEY). Expected ~7-8 min per expansion; Android
+roots hit the usual a11y / adb-timeout retries at start and recovered.
+
+## 2026-12-05 Red Flash tree follow-ups (user): watcher tmp_flash_red_followup.sh
+When each Red Flash tree's job ends COMPLETED: tree WM red_tree_flash_s<n> (world_model.sh all, siglip2-base, then
+tmp_treewm_post.sh calibrate + test on base Gemma test steps), then the Gemma executor eval with
+wm_frames_scout:red_tree_flash_s<n> on the 40 Red test tasks; plus annotate.sh with Gemma-4-31B and Qwen3-VL-32B.
+WM is trained on the full Flash tree, not a 69 h cut: Flash is ~3x slower per expansion, so a 69 h cut would be
+much smaller than the Gemma cut69h trees. Log: scratchpad/flash_red_followup_log.txt.
+
+- 2026-12-06 (FAILURE, my fault: Flash trees launched without the 69 h cap): the 12 Flash trees had budget null and the
+  resubmit watcher allowed 8 resubmits (~9 days, ~$5k), not the 69 h protocol (3 x 23 h segments) every other tree
+  uses. Fixed in the watchers only (running jobs untouched): tmp_resubmit_watch.sh gains CAP_SEGMENTS (env;
+  tmp_watch_flash.sh sets 3), so a chain's 3rd segment TIMEOUT is its planned end; the Red follow-up watcher now
+  triggers on COMPLETED or on the 3rd segment's TIMEOUT. Trees end ~2026-12-08 02:00 UTC at ~$1.7k total. The Flash
+  tree WM is therefore a 69 h tree, like-for-like with the Gemma cut69h trees (fewer expansions, Flash being ~3x
+  slower per expansion).
+
+- 2026-12-08: the 12 Flash trees stopped at the 69 h cap (02:09 UTC). Expansions: Red 624/648/623, LA 606/575/576,
+  Web 977/966/986, Android 270/268/274. Spend (tokens x $0.75/$3.75 per M): ~$1.71k total (1.44B in, 168M out); Web
+  ~$265/tree, Red/LA ~$136/tree, Android ~$69/tree. Red follow-ups submitted at 02:16: WM 369013/18/23 -> post
+  369014/19/24 -> eval 369015/20/25; annotation Gemma 369016/21/26, Qwen 369017/22/27. Red s0 WM data: 11285
+  transitions (9633 train / 760 val), 4895 distinct screens.
+
+- 2026-12-08 state coverage, Flash vs Gemma / Qwen3-VL-32B / random (69 h trees; GameBoy Gemma / random = _cut69h;
+  tmp_flash_statecov.sh, jobs 369142-5; per-run means, group unions favour the 5-seed groups):
+  Red maps 56 / 47 / 47 / 59, tiles 873 / 732 / 646 / 1952. Web urls 1881 / 1993 / 992 / 10280, onsite routes
+  989 / 1067 / 637 / 3497, skeletons 1142 / 1110 / 684 / 2175. Android activities 103 / 80 / 76 / 111, activity
+  states 281 / 248 / 237 / 341. LA: every measure 0 for every group (no LA state measures; needs screen coverage).
+  Reading: Flash ~ Gemma on Web and ahead of it on Red / Android, Qwen32B lowest, random still highest everywhere.
+- Red Flash tree-WM test (base Gemma test steps): s0 cos_changed 0.692 (copy 0.718) pixel MAE 40.6; s1 0.675 (copy
+  0.727) 44.2: below the Gemma WMs (0.729 / 35.7), consistent with less data (n_train 9.6k / 9.9k vs ~25k).
+
+## 2026-12-08 Red Flash tree-WM executor evals: complete (3/3)
+Same protocol as 2026-12-03 (wm_frames_scout, 40 Red test tasks, seed 1). Success /40: Flash trees 19, 18, 18 (18.3),
+vs Gemma 17.8, Qwen3-32B 17.3, random 17.8, matched random 17.2, base Gemma 17.2, oracle scout v2 22.7. Prediction
+error on base-Gemma test steps (s0 / s1 / s2): cos_changed 0.692 / 0.675 / 0.690 (copy 0.72), pixel MAE 40.6 / 44.2 /
+39.2 (copy 19.8); group mean 0.686 / 41.3, the worst of all groups (n_train 9.6k / 9.9k / 9.4k). Reading: unchanged:
+no tree WM moves success off base (Flash's +0.5 is inside the 15-20 seed spread), and a worse WM does not hurt either.
+Annotation coverage jobs (test split, Gemma judge): 369353-5 (Gemma annot), 369356-8 (Qwen annot).
+- 2026-12-08 Red Flash annotation coverage (test split 40, Gemma judge; coverage@8 / mean best / mean best cos, seed
+  means): Flash trees, Gemma annot .525 / 7.20 / .729 (335 tasks), Qwen annot .525 / 7.23 / .736 (695). Same table:
+  random .575 / 7.51 / .748 and .565 / 7.46 / .746; Gemma VLM .545 / 7.33 / .739 and .510 / 7.18 / .741; Qwen32B
+  .542 / 7.09 / .704 and .458 / 6.88 / .714. Flash sits with the other VLM trees (per-seed spread .45-.60), random
+  still slightly ahead. Caveat: the Gemma / random annotations are of their full trees, not the _cut69h cuts.
+- 2026-12-08 (user: Gemma WM at the Flash trees' data size): red_tree_gemma_matched_flash_s0-4 = Gemma
+  sat_vlm_no_typing_s<i>_cut69h with --max_train 9664 (Flash n_train 9633 / 9928 / 9432, mean), same recipe as the
+  random_matched set (tmp_submit_treewm.sh; whole expansions in a seeded order), then tmp_treewm_post.sh and the
+  wm_frames_scout eval on the 40 Red tasks. Jobs in storage/tmp/treewm_jobs_gemma_matched_flash.txt (369418-32).
+  Checked: s0 n_train_uncapped 30831 -> 9664.
+- 2026-12-09 Gemma WM matched to Flash data (red_tree_gemma_matched_flash_s0-4, n_train 9664): success /40 20, 17, 20,
+  16, 16 (17.8) vs Flash 19, 18, 18 (18.3), full Gemma 17.8, base 17.2. Prediction (base-Gemma test steps):
+  cos_changed 0.704 (vs own copy -0.022), pixel MAE 41.9; Flash 0.686 (-0.034) / 41.3; full Gemma 0.729 / 35.7.
+  Reading: at equal data Gemma and Flash trees give about the same WM (Gemma slightly better embedding, pixel tie);
+  the drop from full Gemma is data size. Success is flat across all of them (base 17.2 to 18.3, seed spread 16-20).
+- 2026-12-09 (CORRECTION, my error): the Web Flash trees cost ~$222 each (242.8-245.0M in x $0.75 + 10.5-10.7M out x
+  $3.75), not the ~$265 logged on 2026-12-08. The $1.71k total was right (Red ~$142, LA ~$134, Web ~$222, Android ~$69).
+- 2026-12-09 (user: paper draft + ICML-style review): draft "Why So In-Curious? A Critical Analysis of VLMs for
+  Exploration" as a Claude Doc (https://claude.ai/artifact/6P3HYVRNXJVVDx4QCufQ96), all logged results that fit. A
+  fresh subagent reviewed it from the page only: 2 (Reject), confidence 4; review in scratchpad/icml_review.md. Main
+  weaknesses: VLM throughput untuned (~60 serial calls / expansion), budget not really matched (random saturates
+  before 69 h; LA random rerun at 7,500 expansions is post hoc), WM-success and skill-acquisition are nulls under weak
+  learners, coverage@8 confounded by proposal count, URL / tile counts may not be useful coverage, no random-with-typing
+  or hybrid, no curves vs steps / hours / dollars, related work (Intelligent Go-Explore, GUI monkey testing) missing.

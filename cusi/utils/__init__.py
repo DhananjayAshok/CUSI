@@ -7,6 +7,7 @@ from cusi.utils.lm_inference import (
     OpenAIModel,
     AnthropicModel,
     OpenRouterModel,
+    GeminiModel,
     vLLMModel,
 )
 from cusi.utils.model_factory import build_model, MODEL_BACKENDS
